@@ -81,6 +81,13 @@ Scope {
     property bool wallpaperActionSucceeded: false
     property bool wallpaperStatusParsed: false
     property bool wallpaperStatusPending: false
+    property bool wallpaperCycleEnabled: false
+    property int wallpaperCycleIntervalSeconds: 300
+    property string wallpaperCycleLastPath: ""
+    property bool wallpaperCycleBusy: false
+    property string wallpaperCycleError: ""
+    property bool wallpaperCycleActionParsed: false
+    property string wallpaperCycleActionKind: ""
     property string fontState: "idle"
     property string fontFamily: "MesloLGS Nerd Font Mono"
     property real fontScale: 1.0
@@ -165,6 +172,7 @@ Scope {
         ? root.configuredStateHome : root.homeDir + "/.local/state"
     readonly property string themesPath: root.configHome + "/dwm-titus/themes.toml"
     readonly property string wallpaperConfigPath: root.configHome + "/dwm-titus/wallpaper.conf"
+    readonly property string wallpaperCycleConfigPath: root.configHome + "/dwm-titus/wallpaper-cycle.conf"
     readonly property string fontConfigPath: root.configHome + "/dwm-titus/font.conf"
     readonly property string fontPreviewPath: root.stateHome
         + "/dwm-titus/appearance/font/preview.current"
@@ -1710,7 +1718,64 @@ Scope {
         Qt.callLater(root.refreshAll);
     }
 
-    Component.onCompleted: root.refreshAll()
+    function parseWallpaperCycleStatus(text) {
+        const lines = text.trim().split("\n");
+        if (lines.length < 4 || lines[0] !== "wallpaper-cycle-protocol\t1\t0") return;
+        let enabled = root.wallpaperCycleEnabled;
+        let interval = root.wallpaperCycleIntervalSeconds;
+        let lastPath = root.wallpaperCycleLastPath;
+        for (let i = 1; i < lines.length; i++) {
+            const fields = lines[i].split("\t");
+            if (fields[0] === "enabled" && fields.length === 2) {
+                enabled = fields[1] === "true";
+            } else if (fields[0] === "interval_seconds" && fields.length === 2) {
+                const parsed = parseInt(fields[1], 10);
+                if (Number.isFinite(parsed) && parsed >= 10 && parsed <= 86400)
+                    interval = parsed;
+            } else if (fields[0] === "last_path" && fields.length >= 2) {
+                lastPath = fields.slice(1).join("\t");
+            } else if (fields[0] === "result" && fields[1] === "next" && fields.length >= 3) {
+                lastPath = fields[2];
+            }
+        }
+        root.wallpaperCycleEnabled = enabled;
+        root.wallpaperCycleIntervalSeconds = interval;
+        root.wallpaperCycleLastPath = lastPath;
+        root.wallpaperCycleActionParsed = true;
+    }
+
+    function refreshWallpaperCycle() {
+        if (!wallpaperCycleStatusProcess.running)
+            wallpaperCycleStatusProcess.running = true;
+    }
+
+    function setWallpaperCycle(enabled, intervalSeconds) {
+        const clamped = Math.max(10, Math.min(86400, Math.round(intervalSeconds)));
+        if (root.wallpaperCycleBusy) return;
+        root.wallpaperCycleBusy = true;
+        root.wallpaperCycleError = "";
+        root.wallpaperCycleActionParsed = false;
+        root.wallpaperCycleActionKind = "set";
+        wallpaperCycleActionProcess.command = Commands.checkedCommand(
+            Commands.settingsWallpaperCycleCommand("set", [enabled ? "true" : "false", String(clamped)]));
+        wallpaperCycleActionProcess.running = true;
+    }
+
+    function cycleWallpaperNow() {
+        if (root.wallpaperCycleBusy) return;
+        root.wallpaperCycleBusy = true;
+        root.wallpaperCycleError = "";
+        root.wallpaperCycleActionParsed = false;
+        root.wallpaperCycleActionKind = "next";
+        wallpaperCycleActionProcess.command = Commands.checkedCommand(
+            Commands.settingsWallpaperCycleCommand("next", []));
+        wallpaperCycleActionProcess.running = true;
+    }
+
+    Component.onCompleted: {
+        root.refreshAll();
+        root.refreshWallpaperCycle();
+    }
 
     FileView {
         id: userThemesWatch
@@ -2285,6 +2350,57 @@ Scope {
                 Qt.callLater(root.refreshSnapshot);
             }
         }
+    }
+
+    FileView {
+        path: root.wallpaperCycleConfigPath
+        watchChanges: true
+        printErrors: false
+        onLoaded: root.refreshWallpaperCycle()
+        onLoadFailed: root.refreshWallpaperCycle()
+        onFileChanged: reload()
+    }
+
+    Process {
+        id: wallpaperCycleStatusProcess
+        command: Commands.checkedCommand(Commands.settingsWallpaperCycleCommand("status", []))
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: root.parseWallpaperCycleStatus(this.text)
+        }
+    }
+
+    Process {
+        id: wallpaperCycleActionProcess
+        command: ["sh", "-c", "exit 1"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: root.parseWallpaperCycleStatus(this.text)
+        }
+        stderr: StdioCollector {
+            id: wallpaperCycleActionError
+        }
+        onRunningChanged: {
+            if (running) return;
+            root.wallpaperCycleBusy = false;
+            if (!root.wallpaperCycleActionParsed) {
+                const err = wallpaperCycleActionError.text.trim();
+                root.wallpaperCycleError = err.length > 0 ? err : "Wallpaper rotation command failed";
+            } else {
+                root.wallpaperCycleError = "";
+                if (root.wallpaperCycleActionKind === "next" && wallpaperCycleTimer.running)
+                    wallpaperCycleTimer.restart();
+            }
+        }
+    }
+
+    Timer {
+        id: wallpaperCycleTimer
+        interval: Math.max(10, root.wallpaperCycleIntervalSeconds) * 1000
+        repeat: true
+        running: root.wallpaperCycleEnabled && !root.wallpaperCycleBusy
+            && root.wallpaperPreviewState === "none"
+        onTriggered: root.cycleWallpaperNow()
     }
 
     Timer {

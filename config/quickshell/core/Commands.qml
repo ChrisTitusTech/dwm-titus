@@ -154,6 +154,10 @@ Singleton {
         return helperCommand("dwm-settings-wallpaper", action, args, true);
     }
 
+    function settingsWallpaperCycleCommand(action, args) {
+        return helperCommand("dwm-wallpaper-cycle", action, args, true);
+    }
+
     function settingsFontCommand(action, args) {
         return helperCommand("dwm-settings-font", action, args, true);
     }

@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+
+config_home=${XDG_CONFIG_HOME:-}
+state_home=${XDG_STATE_HOME:-}
+[[ $config_home == /* ]] || config_home=${HOME:?HOME is required for XDG_CONFIG_HOME fallback}/.config
+[[ $state_home == /* ]] || state_home=${HOME:?HOME is required for XDG_STATE_HOME fallback}/.local/state
+
+config_file=${DWM_WALLPAPER_CYCLE_CONFIG_FILE:-$config_home/dwm-titus/wallpaper-cycle.conf}
+wallpaper_config_file=${DWM_WALLPAPER_CONFIG_FILE:-$config_home/dwm-titus/wallpaper.conf}
+wallpaper_dir=${DWM_APPEARANCE_WALLPAPER_DIR:-${HOME:?HOME is required}/Pictures/backgrounds}
+last_file=${DWM_WALLPAPER_CYCLE_LAST_FILE:-$state_home/dwm-titus/appearance/wallpaper-cycle.last}
+feh_command=${DWM_WALLPAPER_FEH:-feh}
+
+readonly min_interval_seconds=10
+readonly max_interval_seconds=86400
+readonly default_interval_seconds=300
+readonly max_config_size=4096
+readonly max_scan_candidates=512
+
+usage() {
+	cat >&2 <<'EOF'
+usage: dwm-wallpaper-cycle status
+       dwm-wallpaper-cycle set <true|false> <interval_seconds>
+       dwm-wallpaper-cycle next [center|fill|max|scale|tile]
+EOF
+}
+
+die() {
+	printf 'dwm-wallpaper-cycle: %s\n' "$*" >&2
+	exit 1
+}
+
+clean_field() {
+	local field=$1
+	field=${field//$'\t'/ }
+	field=${field//$'\r'/ }
+	field=${field//$'\n'/ }
+	printf '%s' "$field"
+}
+
+valid_fit() {
+	case $1 in
+	center | fill | max | scale | tile) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
+valid_interval() {
+	local value=$1
+	[[ $value =~ ^[0-9]+$ ]] || return 1
+	((value >= min_interval_seconds && value <= max_interval_seconds))
+}
+
+check_regular_or_missing() {
+	local path=$1
+	if [[ -L $path ]]; then
+		die "refusing symlink: $path"
+	fi
+	if [[ -e $path ]]; then
+		[[ -f $path ]] || die "expected regular file: $path"
+		[[ $(stat -c %u -- "$path") == "$UID" ]] || die "file not owned by current user: $path"
+		[[ $(stat -c %s -- "$path") -le $max_config_size ]] || die "file exceeds size limit: $path"
+	fi
+}
+
+read_config() {
+	cycle_enabled=false
+	cycle_interval=$default_interval_seconds
+	if [[ ! -e $config_file && ! -L $config_file ]]; then
+		return 0
+	fi
+	check_regular_or_missing "$config_file"
+	local line key val
+	while IFS= read -r line || [[ -n $line ]]; do
+		line=${line%$'\r'}
+		[[ -z $line || $line == \#* ]] && continue
+		[[ $line == *=* ]] || continue
+		key=${line%%=*}
+		val=${line#*=}
+		case $key in
+		enabled)
+			[[ $val == true || $val == false ]] && cycle_enabled=$val
+			;;
+		interval_seconds)
+			valid_interval "$val" && cycle_interval=$val
+			;;
+		esac
+	done <"$config_file"
+}
+
+read_last_path() {
+	last_path=
+	if [[ -f $last_file && ! -L $last_file ]]; then
+		IFS= read -r last_path <"$last_file" || [[ -n $last_path ]]
+		last_path=${last_path%$'\r'}
+	fi
+}
+
+configured_fit() {
+	local fit=fill line key val
+	if [[ -f $wallpaper_config_file && ! -L $wallpaper_config_file ]]; then
+		while IFS= read -r line || [[ -n $line ]]; do
+			line=${line%$'\r'}
+			[[ $line == *=* ]] || continue
+			key=${line%%=*}
+			val=${line#*=}
+			if [[ $key == fit ]] && valid_fit "$val"; then
+				fit=$val
+				break
+			fi
+		done <"$wallpaper_config_file"
+	fi
+	printf '%s' "$fit"
+}
+
+atomic_write() {
+	local target=$1 content=$2 dir tmp
+	dir=${target%/*}
+	mkdir -p -- "$dir"
+	[[ -d $dir && ! -L $dir ]] || die "refusing symlink directory: $dir"
+	check_regular_or_missing "$target"
+	tmp=$(mktemp "$dir/.dwm-wallpaper-cycle.XXXXXX")
+	chmod 600 "$tmp"
+	if ! printf '%s' "$content" >"$tmp"; then
+		rm -f -- "$tmp"
+		die "failed writing $target"
+	fi
+	mv -f -- "$tmp" "$target"
+}
+
+emit_status() {
+	read_config
+	read_last_path
+	printf 'wallpaper-cycle-protocol\t1\t0\n'
+	printf 'enabled\t%s\n' "$cycle_enabled"
+	printf 'interval_seconds\t%s\n' "$cycle_interval"
+	printf 'last_path\t%s\n' "$(clean_field "$last_path")"
+}
+
+cmd_set() {
+	local enabled=$1 interval=$2
+	[[ $enabled == true || $enabled == false ]] || die "enabled must be true or false"
+	valid_interval "$interval" || die "interval must be an integer between $min_interval_seconds and $max_interval_seconds seconds"
+	atomic_write "$config_file" "enabled=$enabled"$'\n'"interval_seconds=$interval"$'\n'
+	emit_status
+}
+
+pick_random_wallpaper() {
+	local -a candidates=() filtered=()
+	local path count=0
+	[[ -d $wallpaper_dir ]] || die "wallpaper directory not found: $wallpaper_dir"
+	read_last_path
+	while IFS= read -r -d '' path; do
+		candidates+=("$path")
+		((count += 1))
+		((count < max_scan_candidates)) || break
+	done < <(
+		find "$wallpaper_dir" -maxdepth 4 -type f \
+			\( -iname '*.avif' -o -iname '*.bmp' -o -iname '*.gif' \
+			-o -iname '*.jpeg' -o -iname '*.jpg' -o -iname '*.png' \
+			-o -iname '*.svg' -o -iname '*.webp' \) \
+			-print0 2>/dev/null
+	)
+	((${#candidates[@]} > 0)) || die "no supported wallpapers found in $wallpaper_dir"
+	if ((${#candidates[@]} > 1)) && [[ -n $last_path ]]; then
+		for path in "${candidates[@]}"; do
+			[[ $path == "$last_path" ]] || filtered+=("$path")
+		done
+		if ((${#filtered[@]} > 0)); then
+			candidates=("${filtered[@]}")
+		fi
+	fi
+	if command -v shuf >/dev/null 2>&1; then
+		printf '%s\0' "${candidates[@]}" | shuf -z -n 1 | tr -d '\0'
+	else
+		local idx=$((RANDOM % ${#candidates[@]}))
+		printf '%s' "${candidates[$idx]}"
+	fi
+}
+
+cmd_next() {
+	local fit=${1:-} chosen
+	if [[ -n $fit ]]; then
+		valid_fit "$fit" || die "invalid fit mode: $fit"
+	else
+		fit=$(configured_fit)
+	fi
+	[[ -n ${DISPLAY:-} ]] || die "DISPLAY is not set"
+	command -v "$feh_command" >/dev/null 2>&1 || die "feh is not installed"
+	chosen=$(pick_random_wallpaper)
+	"$feh_command" --no-fehbg "--bg-$fit" -- "$chosen" >/dev/null 2>&1 || die "feh failed to apply wallpaper"
+	atomic_write "$last_file" "$chosen"$'\n'
+	printf 'wallpaper-cycle-protocol\t1\t0\n'
+	printf 'result\tnext\t%s\t%s\n' "$(clean_field "$chosen")" "$fit"
+}
+
+case ${1:-} in
+status)
+	[[ $# -eq 1 ]] || {
+		usage
+		exit 2
+	}
+	emit_status
+	;;
+set)
+	[[ $# -eq 3 ]] || {
+		usage
+		exit 2
+	}
+	cmd_set "$2" "$3"
+	;;
+next)
+	[[ $# -eq 1 || $# -eq 2 ]] || {
+		usage
+		exit 2
+	}
+	cmd_next "${2:-}"
+	;;
+-h | --help | help)
+	usage
+	;;
+*)
+	usage
+	exit 2
+	;;
+esac

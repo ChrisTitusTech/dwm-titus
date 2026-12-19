@@ -20,6 +20,55 @@ Flickable {
     property string selectedThemeId: ""
     property string selectedWallpaperPath: ""
     property string selectedWallpaperFit: "fill"
+    property string cycleIntervalUnit: "min"
+    property string cycleIntervalInput: "5"
+    property string cycleIntervalInputError: ""
+    readonly property var cycleIntervalPresets: [
+        { "seconds": 60, "label": "1m" },
+        { "seconds": 300, "label": "5m" },
+        { "seconds": 600, "label": "10m" },
+        { "seconds": 900, "label": "15m" },
+        { "seconds": 1800, "label": "30m" },
+        { "seconds": 3600, "label": "1h" },
+        { "seconds": 7200, "label": "2h" }
+    ]
+
+    function formatCycleInterval(seconds) {
+        if (seconds >= 3600 && seconds % 3600 === 0) return (seconds / 3600) + "h";
+        if (seconds >= 60 && seconds % 60 === 0) return (seconds / 60) + "m";
+        return seconds + "s";
+    }
+
+    function applyCustomCycleInterval() {
+        const raw = root.cycleIntervalInput.trim();
+        if (!/^[0-9]+$/.test(raw)) {
+            root.cycleIntervalInputError = "Enter a positive whole number";
+            return;
+        }
+        const value = parseInt(raw, 10);
+        if (!Number.isFinite(value) || value <= 0) {
+            root.cycleIntervalInputError = "Enter a positive whole number";
+            return;
+        }
+        const seconds = root.cycleIntervalUnit === "min" ? value * 60 : value;
+        if (seconds < 10 || seconds > 86400) {
+            root.cycleIntervalInputError = "Interval must be between 10 seconds and 24 hours";
+            return;
+        }
+        root.cycleIntervalInputError = "";
+        root.appearanceModel.setWallpaperCycle(root.appearanceModel.wallpaperCycleEnabled, seconds);
+    }
+
+    function syncCycleIntervalInput() {
+        const seconds = root.appearanceModel.wallpaperCycleIntervalSeconds;
+        if (seconds >= 60 && seconds % 60 === 0) {
+            root.cycleIntervalUnit = "min";
+            root.cycleIntervalInput = String(seconds / 60);
+        } else {
+            root.cycleIntervalUnit = "sec";
+            root.cycleIntervalInput = String(seconds);
+        }
+    }
     readonly property var selectedTheme: root.appearanceModel.themeById(root.selectedThemeId)
     readonly property bool appearanceBusy: root.appearanceModel.busy
         || root.appearanceModel.wallpaperBusy || root.appearanceModel.fontBusy
@@ -149,6 +198,7 @@ Flickable {
     Component.onCompleted: {
         root.ensureSelection();
         root.ensureWallpaperSelection();
+        root.syncCycleIntervalInput();
     }
 
     Connections {
@@ -868,6 +918,167 @@ Flickable {
                 enabled: root.appearanceModel.wallpaperResetReady && !root.wallpaperControlsBusy
                     && root.appearanceModel.wallpaperPreviewState === "none"
                 onActivated: root.appearanceModel.resetWallpaper()
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: cycleColumn.implicitHeight + Theme.spacingLg * 2
+            color: Theme.controlNormalFill
+            border.color: root.appearanceModel.wallpaperCycleEnabled
+                ? Theme.controlSelectedBorder : Theme.controlNormalBorder
+            border.width: Theme.controlBorderWidth
+            radius: Theme.controlRadius
+
+            ColumnLayout {
+                id: cycleColumn
+                anchors.fill: parent
+                anchors.margins: Theme.spacingLg
+                spacing: Theme.spacingMd
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.spacingLg
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacingXxs
+
+                        UiText {
+                            Layout.fillWidth: true
+                            text: "Random wallpaper rotation"
+                            color: Theme.controlNormalText
+                            font.bold: true
+                        }
+
+                        UiText {
+                            Layout.fillWidth: true
+                            text: root.appearanceModel.wallpaperCycleEnabled
+                                ? "Every " + root.formatCycleInterval(
+                                    root.appearanceModel.wallpaperCycleIntervalSeconds)
+                                    + (root.appearanceModel.wallpaperCycleLastPath.length > 0
+                                        ? " / " + root.appearanceModel.wallpaperCycleLastPath.split("/").pop()
+                                        : "")
+                                : "Off / cycle all images in ~/Pictures/backgrounds"
+                            color: Theme.menuMutedText
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    ShellButton {
+                        label: "Next random"
+                        enabled: !root.appearanceModel.wallpaperCycleBusy
+                            && root.appearanceModel.wallpaperPreviewState === "none"
+                            && root.appearanceModel.wallpaperCandidates.length > 0
+                        onActivated: root.appearanceModel.cycleWallpaperNow()
+                    }
+
+                    PanelToggleSwitch {
+                        checked: root.appearanceModel.wallpaperCycleEnabled
+                        busy: root.appearanceModel.wallpaperCycleBusy
+                        accessibleName: "Cycle wallpapers randomly"
+                        accessibleDescription: "Rotate through installed wallpapers on the selected interval"
+                        onToggled: root.appearanceModel.setWallpaperCycle(
+                            !root.appearanceModel.wallpaperCycleEnabled,
+                            root.appearanceModel.wallpaperCycleIntervalSeconds)
+                    }
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: Theme.spacingSm
+
+                    Repeater {
+                        model: root.cycleIntervalPresets
+                        delegate: ShellButton {
+                            id: cyclePresetButton
+                            required property var modelData
+                            label: cyclePresetButton.modelData.label
+                                + (root.appearanceModel.wallpaperCycleIntervalSeconds
+                                    === cyclePresetButton.modelData.seconds ? " / Active" : "")
+                            enabled: !root.appearanceModel.wallpaperCycleBusy
+                            onActivated: {
+                                root.cycleIntervalInputError = "";
+                                root.appearanceModel.setWallpaperCycle(
+                                    root.appearanceModel.wallpaperCycleEnabled,
+                                    cyclePresetButton.modelData.seconds);
+                            }
+                        }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.spacingSm
+
+                    UiText {
+                        text: "Custom:"
+                        color: Theme.menuMutedText
+                    }
+
+                    Rectangle {
+                        Layout.preferredWidth: Theme.scaledSize(72)
+                        Layout.preferredHeight: Theme.controlHeight
+                        color: Theme.menuBackground
+                        border.color: cycleIntervalField.activeFocus
+                            ? Theme.controlFocusBorder : Theme.controlNormalBorder
+                        border.width: Theme.controlBorderWidth
+                        radius: Theme.controlRadius
+
+                        TextInput {
+                            id: cycleIntervalField
+                            anchors.fill: parent
+                            anchors.leftMargin: Theme.spacingMd
+                            anchors.rightMargin: Theme.spacingMd
+                            verticalAlignment: TextInput.AlignVCenter
+                            color: Theme.textStrong
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontBodySize
+                            text: root.cycleIntervalInput
+                            inputMethodHints: Qt.ImhDigitsOnly
+                            selectByMouse: true
+                            clip: true
+                            Accessible.name: "Wallpaper rotation interval"
+                            onTextEdited: {
+                                root.cycleIntervalInput = text;
+                                root.cycleIntervalInputError = "";
+                            }
+                            onAccepted: root.applyCustomCycleInterval()
+                        }
+                    }
+
+                    ShellButton {
+                        label: root.cycleIntervalUnit === "min" ? "min" : "sec"
+                        enabled: !root.appearanceModel.wallpaperCycleBusy
+                        onActivated: root.cycleIntervalUnit = root.cycleIntervalUnit === "min" ? "sec" : "min"
+                    }
+
+                    ShellButton {
+                        label: "Set interval"
+                        enabled: !root.appearanceModel.wallpaperCycleBusy
+                        onActivated: root.applyCustomCycleInterval()
+                    }
+
+                    Item { Layout.fillWidth: true }
+                }
+
+                UiText {
+                    Layout.fillWidth: true
+                    visible: root.cycleIntervalInputError.length > 0
+                        || root.appearanceModel.wallpaperCycleError.length > 0
+                    text: root.cycleIntervalInputError.length > 0
+                        ? root.cycleIntervalInputError
+                        : root.appearanceModel.wallpaperCycleError
+                    color: Theme.danger
+                    wrapMode: Text.WordWrap
+                }
+            }
+        }
+
+        Connections {
+            target: root.appearanceModel
+            function onWallpaperCycleIntervalSecondsChanged() {
+                root.syncCycleIntervalInput();
             }
         }
 

@@ -98,7 +98,7 @@ for mutation_function in startPreview applyTheme resetTheme; do
 done
 grep -Fq 'Theme.applyAppearanceColors(colors, darkMode)' "$model"
 grep -Fq 'watchChanges: true' "$model"
-test "$(grep -Fc 'watchChanges: true' "$model")" -eq 6
+test "$(grep -Fc 'watchChanges: true' "$model")" -eq 7
 grep -Fq 'model: root.integrationWatchPaths' "$model"
 grep -Fq 'Commands.settingsAppearanceCommand("inventory", [])' "$model"
 if grep -Fq 'Commands.checkedCommand(Commands.settingsAppearanceCommand("inventory", []))' \
