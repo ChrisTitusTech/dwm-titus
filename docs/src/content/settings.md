@@ -189,7 +189,7 @@ Existing `window-rules.toml` files are preserved during upgrades. If your file
 predates Settings, add this entry inside its `rules` array:
 
 ```toml
-{ title="dwm settings", isfloating=1, alwaysontop=1 },
+{ title="dwm settings", isfloating=0, noswallow=1 },
 ```
 
 Saving the file applies the rule through dwm's normal hot reload. A customized

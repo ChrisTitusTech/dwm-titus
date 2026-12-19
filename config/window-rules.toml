@@ -47,7 +47,7 @@ rules = [
   { title="dwm network password",     isfloating=1, alwaysontop=1 },
   { title="dwm control center utility", isfloating=1, alwaysontop=1 },
   { title="dwm system health",        isfloating=1, alwaysontop=1 },
-  { title="dwm settings",             isfloating=1, alwaysontop=1 },
+  { title="dwm settings",             isfloating=0, noswallow=1 },
   { title="dwm notification history", isfloating=1, alwaysontop=1 },
   { title="dwm clipboard",            isfloating=1, alwaysontop=1 },
   # Update Center uses separate window identities for its saved opening mode.

@@ -28,10 +28,25 @@ FloatingWindow {
     title: "dwm settings"
     visible: settingsModel.visible
     screen: settingsModel.targetScreen
-    fullscreen: true
-    implicitWidth: root.screen ? root.screen.width : 1180
-    implicitHeight: root.screen ? root.screen.height : 760
+    implicitWidth: Theme.scaledSize(920)
+    implicitHeight: Theme.scaledSize(640)
     color: Theme.transparent
+
+    readonly property bool compactRail: root.width < Theme.scaledSize(640)
+
+    function sectionIcon(sectionId) {
+        if (sectionId === "displays") return "󰍹";
+        if (sectionId === "input") return "󰌌";
+        if (sectionId === "network") return "󰤨";
+        if (sectionId === "bluetooth") return "󰂯";
+        if (sectionId === "audio") return "󰕾";
+        if (sectionId === "power") return "󰐥";
+        if (sectionId === "defaults") return "󰀻";
+        if (sectionId === "agent") return "󰚩";
+        if (sectionId === "appearance") return "󰏘";
+        if (sectionId === "system") return "󰒓";
+        return "󰒓";
+    }
 
     function statusColor(status) {
         if (status === "available") return Theme.success;
@@ -56,7 +71,7 @@ FloatingWindow {
     ShellSurface {
         anchors.fill: parent
         radius: 0
-        margin: Theme.largeSurfaceMargin
+        margin: 0
 
         Item {
             anchors.fill: parent
@@ -71,230 +86,229 @@ FloatingWindow {
 
             ColumnLayout {
                 anchors.fill: parent
-                spacing: Theme.spacingXl
-
-                LargeSurfaceHeader {
-                    Layout.fillWidth: true
-                    eyebrow: "Desktop configuration"
-                    title: "Settings"
-                    subtitle: root.settingsModel.platformName + " / common desktop controls"
-                    status: root.settingsModel.busy ? "discovering" : root.settingsModel.discoveryState
-                    statusColor: root.settingsModel.discoveryState === "failure" ? Theme.danger : Theme.accent
-
-                    ShellButton {
-                        label: root.settingsModel.busy ? "Discovering..." : "Refresh"
-                        enabled: !root.settingsModel.busy
-                        onActivated: root.settingsModel.refresh()
-                    }
-
-                    ShellButton {
-                        label: "Close"
-                        onActivated: root.settingsModel.close()
-                    }
-                }
+                spacing: 0
 
                 Rectangle {
+                    id: topBar
+
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Theme.largeSurfaceSearchHeight
-                    color: settingsSearch.activeFocus ? Theme.controlFocusFill : Theme.controlNormalFill
-                    border.color: settingsSearch.activeFocus ? Theme.controlFocusBorder : Theme.controlNormalBorder
-                    border.width: settingsSearch.activeFocus ? Theme.controlFocusBorderWidth : Theme.controlBorderWidth
-                    radius: Theme.largeSurfaceCardRadius
+                    Layout.preferredHeight: Theme.scaledSize(40)
+                    color: Theme.barBackground
 
-                    UiText {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 14
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "/"
-                        color: settingsSearch.activeFocus ? Theme.menuActionText : Theme.menuMutedText
-                        font.bold: true
-                    }
-
-                    TextInput {
-                        id: settingsSearch
-
+                    RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 38
-                        anchors.rightMargin: 14
-                        verticalAlignment: TextInput.AlignVCenter
-                        color: Theme.controlFocusText
-                        selectionColor: Theme.accent
-                        selectedTextColor: Theme.accentText
-                        text: root.settingsModel.searchQuery
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.inputFontSize
-                        clip: true
+                        anchors.leftMargin: Theme.spacingXl
+                        anchors.rightMargin: Theme.spacingXl
+                        spacing: Theme.spacingLg
 
-                        onTextChanged: root.settingsModel.setSearch(text)
+                        UiText {
+                            text: "Settings"
+                            color: Theme.textStrong
+                            font.pixelSize: Theme.fontSubtitleSize
+                            font.bold: true
+                        }
 
-                        Keys.onPressed: event => {
-                            if (event.key === Qt.Key_Down) {
-                                root.settingsModel.selectRelative(1);
-                                event.accepted = true;
-                            } else if (event.key === Qt.Key_Up) {
-                                root.settingsModel.selectRelative(-1);
-                                event.accepted = true;
-                            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                                if (root.settingsModel.filteredSections.length > 0) {
-                                    root.settingsModel.selectSection(root.settingsModel.filteredSections[root.settingsModel.selectedIndex].id);
-                                }
-                                event.accepted = true;
-                            } else if (event.key === Qt.Key_Escape) {
-                                root.settingsModel.close();
-                                event.accepted = true;
+                        Rectangle {
+                            Layout.preferredWidth: Theme.scaledSize(7)
+                            Layout.preferredHeight: Theme.scaledSize(7)
+                            radius: width / 2
+                            color: root.settingsModel.busy ? Theme.accent
+                                : root.settingsModel.discoveryState === "failure" ? Theme.danger
+                                : Theme.success
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: Theme.scaledSize(340)
+                            Layout.preferredHeight: Theme.scaledSize(28)
+                            color: settingsSearch.activeFocus ? Theme.controlFocusFill : Theme.menuBackground
+                            border.color: settingsSearch.activeFocus ? Theme.controlFocusBorder : Theme.controlNormalBorder
+                            border.width: settingsSearch.activeFocus ? Theme.controlFocusBorderWidth : Theme.controlBorderWidth
+                            radius: Theme.controlRadius
+
+                            UiText {
+                                anchors.left: parent.left
+                                anchors.leftMargin: Theme.spacingLg
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "/"
+                                color: settingsSearch.activeFocus ? Theme.menuActionText : Theme.menuMutedText
+                                font.pixelSize: Theme.fontBodySmallSize
+                                font.bold: true
                             }
+
+                            TextInput {
+                                id: settingsSearch
+
+                                anchors.fill: parent
+                                anchors.leftMargin: Theme.scaledSize(24)
+                                anchors.rightMargin: Theme.spacingLg
+                                verticalAlignment: TextInput.AlignVCenter
+                                color: Theme.controlFocusText
+                                selectionColor: Theme.accent
+                                selectedTextColor: Theme.accentText
+                                text: root.settingsModel.searchQuery
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fontBodySize
+                                clip: true
+
+                                onTextChanged: root.settingsModel.setSearch(text)
+
+                                Keys.onPressed: event => {
+                                    if (event.key === Qt.Key_Down) {
+                                        root.settingsModel.selectRelative(1);
+                                        event.accepted = true;
+                                    } else if (event.key === Qt.Key_Up) {
+                                        root.settingsModel.selectRelative(-1);
+                                        event.accepted = true;
+                                    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                        if (root.settingsModel.filteredSections.length > 0) {
+                                            root.settingsModel.selectSection(root.settingsModel.filteredSections[root.settingsModel.selectedIndex].id);
+                                        }
+                                        event.accepted = true;
+                                    } else if (event.key === Qt.Key_Escape) {
+                                        root.settingsModel.close();
+                                        event.accepted = true;
+                                    }
+                                }
+                            }
+
+                            UiText {
+                                anchors.left: parent.left
+                                anchors.leftMargin: Theme.scaledSize(24)
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: settingsSearch.text.length === 0
+                                text: "Filter sections..."
+                                color: Theme.menuMutedText
+                                font.pixelSize: Theme.fontBodySmallSize
+                            }
+                        }
+
+                        Item {
+                            Layout.fillWidth: true
+                        }
+
+                        ShellButton {
+                            label: root.settingsModel.busy ? "..." : "Refresh"
+                            enabled: !root.settingsModel.busy
+                            onActivated: root.settingsModel.refresh()
+                        }
+
+                        ShellButton {
+                            label: "Close"
+                            onActivated: root.settingsModel.close()
                         }
                     }
 
-                    UiText {
+                    Rectangle {
                         anchors.left: parent.left
-                        anchors.leftMargin: 38
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: settingsSearch.text.length === 0
-                        text: "Search settings sections"
-                        color: Theme.menuMutedText
-                        font.pixelSize: Theme.inputFontSize
-                    }
-
-                    UiText {
                         anchors.right: parent.right
-                        anchors.rightMargin: 14
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: settingsSearch.text.length === 0
-                        text: "UP/DOWN NAVIGATE  ENTER SELECT"
-                        color: Theme.menuMutedText
-                        font.pixelSize: Theme.fontCaptionSize
-                        font.bold: true
-                        font.letterSpacing: 0.8
+                        anchors.bottom: parent.bottom
+                        height: 1
+                        color: Theme.controlNormalBorder
                     }
                 }
 
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    spacing: Theme.spacingXl
+                    spacing: 0
 
                     Rectangle {
-                        Layout.preferredWidth: 232
+                        id: sectionRail
+
+                        Layout.preferredWidth: root.compactRail ? Theme.scaledSize(44) : Theme.scaledSize(156)
                         Layout.fillHeight: true
                         color: Theme.menuBackground
-                        border.color: Theme.popupBorder
-                        border.width: Theme.controlBorderWidth
-                        radius: Theme.largeSurfaceCardRadius
 
-                        ColumnLayout {
+                        ListView {
+                            id: sectionList
+
                             anchors.fill: parent
-                            anchors.margins: Theme.spacingLg
-                            spacing: Theme.spacingMd
+                            anchors.margins: Theme.spacingMd
+                            clip: true
+                            spacing: Theme.spacingXxs
+                            model: root.settingsModel.filteredSections
 
-                            SectionLabel {
-                                label: "Sections"
+                            delegate: Rectangle {
+                                id: sectionButton
+
+                                required property int index
+                                required property var modelData
+                                readonly property bool selected: root.settingsModel.selectedSectionId === modelData.id
+
+                                width: sectionList.width
+                                height: Theme.scaledSize(30)
+                                color: selected ? Theme.menuSelectedBackground
+                                    : sectionMouse.containsMouse ? Theme.menuHoverBackground : Theme.transparent
+                                radius: Theme.controlRadius
+
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 3
+                                    height: parent.height - Theme.scaledSize(10)
+                                    visible: sectionButton.selected
+                                    color: Theme.accentSecondary
+                                    radius: 2
+                                }
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: root.compactRail ? Theme.spacingXs : Theme.spacingLg
+                                    anchors.rightMargin: root.compactRail ? Theme.spacingXs : Theme.spacingMd
+                                    spacing: Theme.spacingMd
+
+                                    IconText {
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.fillWidth: root.compactRail
+                                        Layout.preferredWidth: root.compactRail ? -1 : Theme.scaledSize(16)
+                                        text: root.sectionIcon(sectionButton.modelData.id)
+                                        color: sectionButton.selected ? Theme.menuSelectedText
+                                            : sectionMouse.containsMouse ? Theme.menuHoverText : Theme.menuMutedText
+                                        font.pixelSize: Theme.fontSubtitleSize
+                                    }
+
+                                    UiText {
+                                        Layout.fillWidth: true
+                                        visible: !root.compactRail
+                                        text: sectionButton.modelData.label
+                                        color: sectionButton.selected ? Theme.menuSelectedText
+                                            : sectionMouse.containsMouse ? Theme.menuHoverText : Theme.menuText
+                                        font.pixelSize: Theme.fontBodySize
+                                        font.bold: sectionButton.selected
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: sectionMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.settingsModel.selectSection(sectionButton.modelData.id)
+                                }
                             }
 
-                            ListView {
-                                id: sectionList
-
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                clip: true
-                                spacing: Theme.spacingXxs
-                                model: root.settingsModel.filteredSections
-
-                                delegate: Rectangle {
-                                    id: sectionButton
-
-                                    required property int index
-                                    required property var modelData
-                                    readonly property bool selected: root.settingsModel.selectedSectionId === modelData.id
-
-                                    width: sectionList.width
-                                    height: Theme.scaledSize(44)
-                                    color: selected ? Theme.menuSelectedBackground
-                                        : sectionMouse.containsMouse ? Theme.menuHoverBackground : Theme.transparent
-                                    border.color: selected ? Theme.controlSelectedBorder : Theme.transparent
-                                    border.width: Theme.controlBorderWidth
-                                    radius: Theme.controlRadius
-
-                                    Rectangle {
-                                        anchors.left: parent.left
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: 3
-                                        height: parent.height - 14
-                                        visible: sectionButton.selected
-                                        color: Theme.accentSecondary
-                                        radius: 2
-                                    }
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 10
-                                        anchors.rightMargin: 8
-                                        spacing: Theme.spacingMd
-
-                                        UiText {
-                                            text: String(sectionButton.index + 1).padStart(2, "0")
-                                            color: sectionButton.selected ? Theme.menuSelectedText : sectionMouse.containsMouse ? Theme.menuHoverText : Theme.menuMutedText
-                                            font.pixelSize: Theme.fontCaptionSize
-                                            font.bold: true
-                                        }
-
-                                        ColumnLayout {
-                                            Layout.fillWidth: true
-                                            spacing: Theme.spacingXxs
-
-                                            UiText {
-                                                Layout.fillWidth: true
-                                                text: sectionButton.modelData.label
-                                                color: sectionButton.selected ? Theme.menuSelectedText : sectionMouse.containsMouse ? Theme.menuHoverText : Theme.menuText
-                                                font.pixelSize: Theme.fontBodySize
-                                                font.bold: sectionButton.selected
-                                                elide: Text.ElideRight
-                                            }
-
-                                            UiText {
-                                                Layout.fillWidth: true
-                                                text: sectionButton.modelData.description
-                                                color: sectionButton.selected ? Theme.menuSelectedText : sectionMouse.containsMouse ? Theme.menuHoverText : Theme.menuMutedText
-                                                font.pixelSize: Theme.fontCaptionSize
-                                                elide: Text.ElideRight
-                                            }
-                                        }
-
-                                        UiText {
-                                            visible: sectionButton.selected
-                                            text: ">"
-                                            color: Theme.menuSelectedText
-                                            font.bold: true
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: sectionMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.settingsModel.selectSection(sectionButton.modelData.id)
-                                    }
-                                }
-
-                                UiText {
-                                    parent: sectionList
-                                    anchors.centerIn: parent
-                                    visible: sectionList.count === 0
-                                    text: "No matching sections"
-                                    color: Theme.menuMutedText
-                                }
+                            UiText {
+                                parent: sectionList
+                                anchors.centerIn: parent
+                                visible: sectionList.count === 0
+                                text: root.compactRail ? "--" : "No matches"
+                                color: Theme.menuMutedText
+                                font.pixelSize: Theme.fontBodySmallSize
                             }
                         }
                     }
 
                     Rectangle {
+                        Layout.preferredWidth: 1
+                        Layout.fillHeight: true
+                        color: Theme.controlNormalBorder
+                    }
+
+                    Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        color: Theme.menuBackground
-                        border.color: Theme.popupBorder
-                        border.width: Theme.controlBorderWidth
-                        radius: Theme.largeSurfaceCardRadius
 
                         ColumnLayout {
                             id: sectionContent
@@ -307,18 +321,19 @@ FloatingWindow {
                                 id: sectionHeader
 
                                 Layout.fillWidth: true
-                                spacing: Theme.spacingLg
+                                spacing: Theme.spacingMd
 
                                 UiText {
                                     text: root.settingsModel.selectedSection().label
-                                    color: Theme.popupText
-                                    font.pixelSize: Theme.fontTitleSize
+                                    color: Theme.textStrong
+                                    font.pixelSize: Theme.fontSubtitleSize
                                     font.bold: true
                                     elide: Text.ElideRight
                                 }
 
                                 UiText {
                                     Layout.fillWidth: true
+                                    visible: !root.compactRail
                                     text: root.settingsModel.selectedSection().description
                                     color: Theme.menuMutedText
                                     font.pixelSize: Theme.fontBodySmallSize
@@ -329,7 +344,7 @@ FloatingWindow {
                             Rectangle {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 1
-                                color: Theme.popupBorder
+                                color: Theme.controlNormalBorder
                             }
 
                             DeferredSettingsPane {
@@ -584,24 +599,24 @@ FloatingWindow {
 
                             UiText {
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: Math.ceil(Theme.fontBodySmallSize * 1.5)
+                                visible: root.settingsModel.message.length > 0
                                 text: root.settingsModel.message
                                 color: root.settingsModel.discoveryState === "failure" ? Theme.danger : Theme.menuMutedText
                                 font.pixelSize: Theme.fontBodySmallSize
                                 elide: Text.ElideRight
                             }
+
+                            UiText {
+                                Layout.fillWidth: true
+                                visible: root.settingsModel.previewKind.length > 0
+                                text: "Preview reverts automatically unless explicitly kept"
+                                color: Theme.warning
+                                font.pixelSize: Theme.fontCaptionSize
+                                font.bold: true
+                                horizontalAlignment: Text.AlignRight
+                            }
                         }
                     }
-                }
-
-                UiText {
-                    Layout.fillWidth: true
-                    text: "PREVIEWS REVERT AUTOMATICALLY UNLESS EXPLICITLY KEPT"
-                    color: Theme.menuMutedText
-                    font.pixelSize: Theme.fontCaptionSize
-                    font.bold: true
-                    font.letterSpacing: 0.7
-                    horizontalAlignment: Text.AlignRight
                 }
             }
         }

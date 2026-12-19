@@ -810,7 +810,7 @@ grep -Fq ': root.danger ? (root.hovered ? Theme.controlHoverFill : Theme.control
 grep -Fq 'title: "dwm settings"' "$repo/config/quickshell/settings/SettingsWindow.qml"
 grep -Fq 'label: "Settings"' "$repo/config/quickshell/controlcenter/ControlCenterWindow.qml"
 grep -Fq 'root.settingsModel.openOnScreen(targetScreen)' "$repo/config/quickshell/controlcenter/ControlCenterWindow.qml"
-grep -Fq '{ title="dwm settings",             isfloating=1, alwaysontop=1 }' \
+grep -Fq '{ title="dwm settings",             isfloating=0, noswallow=1 }' \
 	"$repo/config/window-rules.toml"
 
 fedora_qml=$(bash -c '. "$1"; dwm_packages fedora qml-development' sh \

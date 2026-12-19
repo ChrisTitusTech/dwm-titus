@@ -5,7 +5,6 @@ repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 quickshell=$repo/config/quickshell
 
 for surface in \
-	settings/SettingsWindow.qml \
 	health/SystemHealthWindow.qml \
 	notifications/NotificationHistoryWindow.qml \
 	launcher/LauncherWindow.qml; do
@@ -13,9 +12,15 @@ for surface in \
 done
 
 grep -Fq 'title: "dwm settings"' "$quickshell/settings/SettingsWindow.qml"
+grep -Fq 'id: topBar' "$quickshell/settings/SettingsWindow.qml"
+grep -Fq 'id: sectionRail' "$quickshell/settings/SettingsWindow.qml"
 grep -Fq 'id: sectionHeader' "$quickshell/settings/SettingsWindow.qml"
 grep -Fq 'id: sectionContent' "$quickshell/settings/SettingsWindow.qml"
 grep -Fq 'anchors.margins: Theme.spacingLg' "$quickshell/settings/SettingsWindow.qml"
+if grep -Fq 'fullscreen: true' "$quickshell/settings/SettingsWindow.qml"; then
+	printf 'Settings window must tile instead of forcing fullscreen\n' >&2
+	exit 1
+fi
 grep -Fq 'height: Math.max(68, cardColumn.implicitHeight + 12)' \
 	"$quickshell/settings/SettingsWindow.qml"
 grep -Fq 'Layout.preferredHeight: Math.max(88, outputContent.implicitHeight + 12)' \
