@@ -70,7 +70,7 @@ class AgentTests(unittest.TestCase):
     def test_launch_preserves_prompt_as_one_argument_and_approvals(self):
         capture = '#!/usr/bin/python3\nimport json,os,sys\nopen(os.environ["ARGS"], "w").write(json.dumps(sys.argv[1:]))\n'
         prompt = 'Inspect only; $(touch SHOULD_NOT_EXIST) "quoted"\nnext line'
-        for name in ("codex", "opencode", "gemini", "claude", "cursor-agent", "hermes"):
+        for name in ("codex", "opencode", "gemini", "claude", "cursor-agent", "hermes", "agy"):
             with self.subTest(agent=name):
                 self.fake(name, capture)
                 self.run_helper("dwm-agent", "default", name)
@@ -436,6 +436,24 @@ esac
         self.assertNotIn("use -g uv", calls)
         self.assertIn("npm:@google/gemini-cli", calls)
         self.assertIn("pipx:hermes-agent", calls)
+
+    def test_antigravity_cli_list_and_dry_run_installer(self):
+        self.fake("agy", '''#!/bin/sh
+if [ "$1" = "--version" ]; then
+    echo "1.6.1"
+    exit 0
+fi
+if [ "$1" = "login" ] && [ "$2" = "--status" ]; then
+    exit 0
+fi
+exit 1
+''')
+        result = self.run_helper("dwm-agent", "list")
+        row = next(line.split("\t") for line in result.stdout.splitlines()
+                   if line.startswith("agent\tagy\t"))
+        self.assertEqual(row, ["agent", "agy", "Antigravity CLI", "yes", "1.6.1", "yes", "no"])
+        dry_run = self.run_helper("dwm-install-ai-agent", "--dry-run", "agy")
+        self.assertIn("https://antigravity.google/cli/install.sh", dry_run.stdout)
 
     def test_new_hang_supersedes_old_and_rejects_stale_actions(self):
         self.fake("dwm-agent", "#!/bin/sh\necho codex\n")

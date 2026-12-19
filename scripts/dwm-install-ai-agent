@@ -3,14 +3,15 @@
 # Omarchy does. mise must already be installed by the user.
 set -euo pipefail
 
-AGENTS=(codex opencode gemini claude cursor-agent hermes)
+AGENTS=(codex opencode gemini claude cursor-agent hermes agy)
 
 usage() {
 	cat <<EOF
-Usage: dwm-install-ai-agent [--dry-run] <codex|opencode|gemini|claude|cursor-agent|hermes>
+Usage: dwm-install-ai-agent [--dry-run] <codex|opencode|gemini|claude|cursor-agent|hermes|agy>
 
-Install the agent for the current user with an existing mise (mise use -g).
-This downloads third-party software and changes the user mise configuration.
+Install the agent for the current user with an existing mise (mise use -g),
+or via the official Antigravity CLI installer for agy.
+This downloads third-party software and changes the user configuration.
 No system repositories are added. Install mise separately if it is missing.
 
   codex     OpenAI Codex CLI          (mise: codex)
@@ -19,6 +20,7 @@ No system repositories are added. Install mise separately if it is missing.
   claude    Claude Code               (mise: claude)
   cursor-agent Cursor CLI             (mise: cursor-agent)
   hermes    Hermes Agent              (mise: uv, pipx:hermes-agent on Python 3.13)
+  agy       Google Antigravity CLI    (official installer: https://antigravity.google/cli/install.sh)
 
 Options:
   --dry-run  Print what would be installed and exit.
@@ -42,6 +44,7 @@ agent_tools() {
 	# Hermes pins Python 3.11-3.13, so uv builds it a private environment on
 	# its own Python 3.13 (see UV_PYTHON below) instead of the system one.
 	hermes) printf '%s\n' uv 'pipx:hermes-agent[extras=all]' ;;
+	agy) return 0 ;;
 	*) return 1 ;;
 	esac
 }
@@ -90,6 +93,21 @@ keep_runtime() {
 	jq -e 'type == "array"' <<<"$configured" >/dev/null || die "invalid mise runtime configuration"
 	jq -e 'length > 0' <<<"$configured" >/dev/null
 }
+
+if [[ $agent == agy ]]; then
+	agy_installer_url='https://antigravity.google/cli/install.sh'
+	if $dry_run; then
+		command -v curl >/dev/null 2>&1 || printf 'requires curl to be installed first\n'
+		printf 'would run: curl -fsSL %s | bash\n' "$agy_installer_url"
+		exit 0
+	fi
+	command -v curl >/dev/null 2>&1 || die "curl is required to install Antigravity CLI"
+	printf '==> Installing Antigravity CLI from %s\n' "$agy_installer_url"
+	curl -fsSL "$agy_installer_url" | bash
+	PATH=$HOME/.local/bin:$PATH command -v agy >/dev/null 2>&1 || die "agy did not install"
+	printf '==> agy is installed\n'
+	exit 0
+fi
 
 if $dry_run; then
 	command -v mise >/dev/null 2>&1 || printf 'requires mise to be installed first\n'

@@ -18,7 +18,7 @@ dwm-agent status
 ```
 
 Supported choices are `codex`, `opencode`, `gemini`, `claude`, `cursor-agent`,
-and `hermes`. You need your own agent account or provider configuration.
+`hermes`, and `agy` (Antigravity CLI). You need your own agent account or provider configuration.
 The desktop never supplies credentials. Sign-in uses the agent's own terminal
 or browser flow. Reopen Settings or press Refresh after it finishes.
 
@@ -32,7 +32,7 @@ they are not pinned desktop dependencies.
 
 Skills live in `${XDG_DATA_HOME:-$HOME/.local/share}/dwm-titus/config/agents/skills/`.
 Desktop installation links them into `~/.agents/skills`, `~/.claude/skills`,
-`~/.cursor/skills`, and `~/.hermes/skills`. Existing files, directories, and
+`~/.cursor/skills`, `~/.hermes/skills`, and `~/.gemini/config/skills`. Existing files, directories, and
 custom symlinks are preserved. Links already targeting the managed desktop or
 system skill trees follow package installation/removal. Run `dwm-agent link-skills` to retry missing links.
 A separately installed `/usr/share/dwm-titus/agents/skills` tree takes priority.

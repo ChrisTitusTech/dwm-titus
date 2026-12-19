@@ -4,7 +4,7 @@
 # skill so every agent follows the same steps.
 set -euo pipefail
 
-AGENTS=(codex opencode gemini claude cursor-agent hermes)
+AGENTS=(codex opencode gemini claude cursor-agent hermes agy)
 
 config_dir=${XDG_CONFIG_HOME:-$HOME/.config}/dwm-titus
 data_dir=${XDG_DATA_HOME:-$HOME/.local/share}/dwm-titus
@@ -15,19 +15,19 @@ crash_off_toggle=$config_dir/crash-notifications-off
 skills_source=$data_dir/config/agents/skills
 [[ -d /usr/share/dwm-titus/agents/skills ]] && skills_source=/usr/share/dwm-titus/agents/skills
 # Codex, OpenCode and Gemini CLI read skills from ~/.agents/skills; Claude
-# Code, Cursor CLI and Hermes mainly from their own folders.
+# Code, Cursor CLI, Hermes and Antigravity CLI mainly from their own folders.
 skills_target=$HOME/.agents/skills
-skills_targets=("$skills_target" "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.hermes/skills")
+skills_targets=("$skills_target" "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.hermes/skills" "$HOME/.gemini/config/skills")
 mise_shims=${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/shims
 
 usage() {
 	cat <<'EOF'
 Usage: dwm-agent [--inline] [--prompt TEXT]
-       dwm-agent default [codex|opencode|gemini|claude|cursor-agent|hermes]
-       dwm-agent setup [codex|opencode|gemini|claude|cursor-agent|hermes]
+       dwm-agent default [codex|opencode|gemini|claude|cursor-agent|hermes|agy]
+       dwm-agent setup [codex|opencode|gemini|claude|cursor-agent|hermes|agy]
        dwm-agent list
-       dwm-agent install <codex|opencode|gemini|claude|cursor-agent|hermes>
-       dwm-agent login [codex|opencode|gemini|claude|cursor-agent|hermes]
+       dwm-agent install <codex|opencode|gemini|claude|cursor-agent|hermes|agy>
+       dwm-agent login [codex|opencode|gemini|claude|cursor-agent|hermes|agy]
        dwm-agent link-skills
        dwm-agent status
        dwm-agent set <crash-notifications|hang-detection> <on|off>
@@ -55,6 +55,7 @@ agent_name() {
 	claude) printf 'Claude Code' ;;
 	cursor-agent) printf 'Cursor CLI' ;;
 	hermes) printf 'Hermes Agent' ;;
+	agy) printf 'Antigravity CLI' ;;
 	esac
 }
 
@@ -66,6 +67,7 @@ current_agent() {
 }
 
 use_mise_path() {
+	[[ :$PATH: == *":$HOME/.local/bin:"* ]] || PATH=$HOME/.local/bin:$PATH
 	[[ :$PATH: == *":$mise_shims:"* ]] || PATH=$mise_shims:$PATH
 	export PATH
 }
@@ -112,6 +114,7 @@ agent_version() {
 #   claude    `claude auth status` exits 0 when logged in
 #   cursor    `cursor-agent status` prints "Logged in as ..."
 #   hermes    `hermes auth list` lists "<provider> (N credentials):" blocks
+#   agy       `agy login --status` exits 0 when logged in
 # yes for exit 0, unknown when the probe timed out, otherwise no.
 probe_result() {
 	case $1 in
@@ -166,6 +169,10 @@ agent_signed_in() {
 		}
 		if grep -qE '\([0-9]+ credentials?\)' <<<"$output"; then echo yes; else echo no; fi
 		;;
+	agy)
+		probe agy login --status >/dev/null 2>&1 && status=0 || status=$?
+		probe_result "$status"
+		;;
 	*) echo unknown ;;
 	esac
 }
@@ -186,6 +193,7 @@ login_agent() {
 	claude) claude auth login ;;
 	cursor-agent) cursor-agent login ;;
 	hermes) hermes setup ;;
+	agy) agy login ;;
 	esac
 }
 
@@ -432,6 +440,10 @@ exit "$status"
 		else
 			command=(hermes)
 		fi
+		;;
+	agy)
+		command=(agy)
+		[[ -n $prompt ]] && command+=(--prompt-interactive "$prompt")
 		;;
 	esac
 
