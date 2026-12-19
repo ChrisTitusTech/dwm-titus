@@ -24,8 +24,10 @@ if [[ $script_dir == */bin && -x $script_dir/dwm-desktop-update ]]; then
 else
 	data_updater=$(command -v dwm-desktop-update || printf '%s' "$script_dir/dwm-desktop-update")
 fi
-if session_data_dirs=$("$data_updater" data-directories 2>/dev/null); then
-	export XDG_DATA_DIRS=$session_data_dirs
+if [[ ${1:-} == inventory || ${1:-} == watch-inventory ]]; then
+	if session_data_dirs=$("$data_updater" data-directories 2>/dev/null); then
+		export XDG_DATA_DIRS=$session_data_dirs
+	fi
 fi
 config_home=${XDG_CONFIG_HOME:-}
 data_home=${XDG_DATA_HOME:-}
@@ -82,11 +84,18 @@ usage() {
 	printf 'usage: %s {snapshot|inventory|watch-inventory}\n' "$0" >&2
 }
 
+clean_field_into() {
+	local -n _clean_out=$1
+	local _field=$2
+	_field=${_field//$'\t'/ }
+	_field=${_field//$'\r'/ }
+	_field=${_field//$'\n'/ }
+	_clean_out=$_field
+}
+
 clean_field() {
-	local field=$1
-	field=${field//$'\t'/ }
-	field=${field//$'\r'/ }
-	field=${field//$'\n'/ }
+	local field
+	clean_field_into field "$1"
 	printf '%s' "$field"
 }
 
@@ -102,6 +111,10 @@ unescape_runtime_string() {
 	local source=$1 char index=0
 	local LC_ALL=C
 	parsed_runtime_string=
+	if [[ $source != *\\* && ${#source} -lt 512 ]]; then
+		parsed_runtime_string=$source
+		return 0
+	fi
 
 	while ((index < ${#source} && ${#parsed_runtime_string} < 511)); do
 		char=${source:index:1}
@@ -651,9 +664,9 @@ gsettings_value() {
 
 emit_inventory_selection() {
 	local capability=$1 state=$2 selected option detail
-	selected=$(clean_field "$3")
-	option=$(clean_field "$4")
-	detail=$(clean_field "$5")
+	clean_field_into selected "$3"
+	clean_field_into option "$4"
+	clean_field_into detail "$5"
 	if ((${#selected} > 4095 || ${#option} > 4095 || ${#detail} > 4095)); then
 		state=unavailable
 		selected=
@@ -665,10 +678,12 @@ emit_inventory_selection() {
 }
 
 emit_inventory_candidate() {
-	local capability=$1 state=$2 token=$3 label=$4 detail=$5
+	local capability=$1 state=$2 token label detail
+	clean_field_into token "$3"
+	clean_field_into label "$4"
+	clean_field_into detail "$5"
 	printf 'candidate\t%s\t%s\t%s\t%s\t%s\n' \
-		"$capability" "$state" "$(clean_field "$token")" \
-		"$(clean_field "$label")" "$(clean_field "$detail")"
+		"$capability" "$state" "$token" "$label" "$detail"
 }
 
 inventory_field_safe() {
@@ -819,12 +834,10 @@ emit_wallpaper_inventory() {
 	fi
 }
 
-font_candidate_resolved_family() {
-	local candidate=$1 resolved
-	resolved=$(timeout 1 fc-match --format '%{family[0]}\n' \
-		"$candidate:charset=20-7e" 2>/dev/null || true)
+font_match_normalize() {
+	local candidate=$1 resolved=$2
 	[[ ${resolved,,} == "${candidate,,}" ]] && {
-		printf '%s' "$resolved"
+		font_match_result=$resolved
 		return 0
 	}
 	case ${candidate,,}:${resolved,,} in
@@ -834,11 +847,20 @@ font_candidate_resolved_family() {
 		'meslolgs nerd font:meslolgs nf' | \
 		'meslolgs nf:meslolgs nerd font mono' | \
 		'meslolgs nf:meslolgs nerd font')
-		printf '%s' "$resolved"
+		font_match_result=$resolved
 		return 0
 		;;
 	esac
+	font_match_result=
 	return 1
+}
+
+font_candidate_resolved_family() {
+	local candidate=$1 resolved font_match_result=
+	resolved=$(timeout 1 fc-match --format '%{family[0]}\n' \
+		"$candidate:charset=20-7e" 2>/dev/null || true)
+	font_match_normalize "$candidate" "$resolved" || return 1
+	printf '%s' "$font_match_result"
 }
 
 emit_font_inventory() {
@@ -904,13 +926,42 @@ emit_font_inventory() {
 		saved_font=$(personalization_value font 2>/dev/null || true)
 		[[ $saved_font != follow-system ]] || saved_font=
 		font_validation_deadline=$((SECONDS + max_inventory_scan_seconds))
+		local -A font_match_cache=() font_match_queued=()
+		local -a font_match_batch=()
+		local match_key match_val font_match_result=
+		for candidate in "$current_family" "$saved_font" "${font_families[@]}"; do
+			[[ -n $candidate && -z ${font_match_queued[$candidate]+x} ]] || continue
+			font_match_queued[$candidate]=1
+			font_match_batch+=("$candidate")
+		done
+		if ((${#font_match_batch[@]} > 0)); then
+			while IFS=$'\t' read -r match_key match_val; do
+				[[ -n $match_key ]] && font_match_cache[$match_key]=$match_val
+			done < <(
+				# shellcheck disable=SC2016
+				printf '%s\0' "${font_match_batch[@]}" |
+					xargs -0 -r -n 1 -P 8 bash -c '
+						candidate=$1
+						resolved=$(timeout 1 fc-match --format "%{family[0]}\n" "$candidate:charset=20-7e" 2>/dev/null || true)
+						resolved=${resolved//$'\''\t'\''/ }
+						resolved=${resolved//$'\''\r'\''/ }
+						resolved=${resolved//$'\''\n'\''/ }
+						printf "%s\t%s\n" "$candidate" "$resolved"
+					' _ 2>/dev/null || true
+			)
+		fi
 		# Reserve the effective and saved families before the 24-choice ceiling.
 		# A saved override can differ after an external GSettings change, but it
 		# remains selectable only when the same bounded Fontconfig scan validates it.
 		for candidate in "$current_family" "$saved_font"; do
 			((count < max_font_candidates && SECONDS < font_validation_deadline)) || break
 			[[ -n $candidate ]] || continue
-			resolved_family=$(font_candidate_resolved_family "$candidate" 2>/dev/null || true)
+			if [[ -n ${font_match_cache[$candidate]+x} ]]; then
+				font_match_normalize "$candidate" "${font_match_cache[$candidate]}" || continue
+				resolved_family=$font_match_result
+			else
+				resolved_family=$(font_candidate_resolved_family "$candidate" 2>/dev/null || true)
+			fi
 			normalized_resolved=${resolved_family,,}
 			normalized_candidate=${candidate,,}
 			[[ -n $resolved_family && -n ${seen_normalized[$normalized_resolved]+x} &&
@@ -923,7 +974,12 @@ emit_font_inventory() {
 		done
 		for candidate in "${font_families[@]}"; do
 			((count < max_font_candidates && SECONDS < font_validation_deadline)) || break
-			resolved_family=$(font_candidate_resolved_family "$candidate" 2>/dev/null || true)
+			if [[ -n ${font_match_cache[$candidate]+x} ]]; then
+				font_match_normalize "$candidate" "${font_match_cache[$candidate]}" || continue
+				resolved_family=$font_match_result
+			else
+				resolved_family=$(font_candidate_resolved_family "$candidate" 2>/dev/null || true)
+			fi
 			normalized_resolved=${resolved_family,,}
 			normalized_candidate=${candidate,,}
 			[[ -n $resolved_family && -n ${seen_normalized[$normalized_resolved]+x} &&
@@ -1900,9 +1956,13 @@ emit_theme_records() {
 		fi
 		dark=${value[$theme$key_separator'dark_mode']:-true}
 		gtk=${value[$theme$key_separator'gtk_theme']:-automatic}
+		local clean_label clean_dark clean_gtk
+		clean_field_into clean_label "$label"
+		clean_field_into clean_dark "$dark"
+		clean_field_into clean_gtk "$gtk"
 		printf 'theme\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-			"$(clean_field "$label")" "$selection" "$validity" "$(clean_field "$dark")" \
-			"$(clean_field "$gtk")" "$detail"
+			"$clean_label" "$selection" "$validity" "$clean_dark" \
+			"$clean_gtk" "$detail"
 	done
 }
 
@@ -1947,7 +2007,9 @@ emit_color_records() {
 				fi
 			done
 		fi
-		printf 'color\t%s\t%s\t%s\n' "$name" "$(clean_field "$color")" "$key"
+		local clean_color
+		clean_field_into clean_color "$color"
+		printf 'color\t%s\t%s\t%s\n' "$name" "$clean_color" "$key"
 	done
 }
 

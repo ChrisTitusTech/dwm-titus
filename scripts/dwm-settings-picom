@@ -533,12 +533,74 @@ def renderer(config):
     return "unknown"
 
 
-def backend(config, detect=True):
+def renderer_cache_path():
+    base = os.environ.get("XDG_RUNTIME_DIR", "")
+    if not base.startswith("/"):
+        return None
+    return Path(base) / "dwm-settings-picom" / "renderer.cache"
+
+
+def renderer_cache_key():
+    display = os.environ.get("DISPLAY", "")
+    if not display:
+        return None
+    try:
+        boot_id = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        boot_id = ""
+    raw = f"{boot_id}\0{display}\0{os.environ.get('XAUTHORITY', '')}"
+    return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()
+
+
+def cached_renderer(config):
+    key = renderer_cache_key()
+    cache_path = renderer_cache_path()
+    valid = {"nvidia", "software", "intel", "amd", "unknown"}
+    if key and cache_path:
+        try:
+            st = cache_path.lstat()
+            if (
+                stat.S_ISREG(st.st_mode)
+                and st.st_uid == os.getuid()
+                and st.st_size <= 1024
+            ):
+                data = json.loads(cache_path.read_text(encoding="utf-8"))
+                if data.get("key") == key and data.get("renderer") in valid:
+                    return data["renderer"]
+        except (OSError, ValueError, TypeError):
+            pass
+    gpu = renderer(config)
+    if key and cache_path and gpu != "unknown":
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            os.chmod(cache_path.parent, 0o700)
+            fd, tmp = tempfile.mkstemp(
+                prefix=".renderer.", dir=str(cache_path.parent)
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    json.dump({"key": key, "renderer": gpu}, stream)
+                os.replace(tmp, cache_path)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp)
+                raise
+        except OSError:
+            pass
+    return gpu
+
+
+def backend(config, detect=True, use_cache=False):
     selected = config.scalar("backend", "auto")
     override = os.environ.get("PICOM_BACKEND", "")
     if selected not in BACKENDS or (override and override not in BACKENDS[1:]):
         raise Error("Unsupported Picom backend; use auto, xrender, glx, or egl")
-    gpu = renderer(config) if detect else "unknown"
+    if not detect:
+        gpu = "unknown"
+    elif use_cache:
+        gpu = cached_renderer(config)
+    else:
+        gpu = renderer(config)
     effective = override or selected
     if effective == "auto":
         effective = "glx" if gpu in ("intel", "amd") else "xrender"
@@ -787,7 +849,7 @@ def status(detect=True):
         active, inactive = config.opacity()
         result.update(active=active * 100, inactive=inactive * 100)
         policy, effective, override, gpu = backend(
-            config, detect and result["installed"]
+            config, detect and result["installed"], use_cache=True
         )
         running = processes()
         actual = option(running[0]["args"], ("--backend",)) if running else ""
